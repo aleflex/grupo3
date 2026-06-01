@@ -1,0 +1,97 @@
+services:
+  db:
+    image: postgis/postgis:15-3.4
+    container_name: translimpia_db
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: translimpia_gps
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - translimpia_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d translimpia_gps"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: translimpia_redis
+    ports:
+      - "6379:6379"
+    networks:
+      - translimpia_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  soketi:
+    image: quay.io/soketi/soketi:latest
+    container_name: translimpia_soketi
+    ports:
+      - "6001:6001"
+      - "9601:9601"
+    environment:
+      SOKETI_DEFAULT_APP_ID: translimpia
+      SOKETI_DEFAULT_APP_KEY: translimpia_key
+      SOKETI_DEFAULT_APP_SECRET: translimpia_secret
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - translimpia_network
+
+  backend:
+    build: ./backend
+    container_name: translimpia_backend
+    ports:
+      - "3000:3000"
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend:/var/www/html
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      soketi:
+        condition: service_started
+    networks:
+      - translimpia_network
+
+  frontend:
+    build: ./frontend
+    container_name: translimpia_frontend
+    ports:
+      - "4200:80"
+    depends_on:
+      - backend
+    networks:
+      - translimpia_network
+
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: translimpia_pgadmin
+    ports:
+      - "5050:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@translimpia.com
+      PGADMIN_DEFAULT_PASSWORD: admin123
+    depends_on:
+      - db
+    networks:
+      - translimpia_network
+
+networks:
+  translimpia_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
